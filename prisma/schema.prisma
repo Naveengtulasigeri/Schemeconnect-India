@@ -1,0 +1,425 @@
+// SchemeConnect India - Prisma Database Schema
+// Normalized PostgreSQL database schema for multi-role user management, scheme catalog,
+// granular eligibility rule definitions, matching assessment logs, applications, and audit trails.
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  CITIZEN
+  ADMIN
+  SUPERADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  TRANSGENDER
+  OTHER
+  ALL
+}
+
+enum SocialCategory {
+  GENERAL
+  OBC
+  SC
+  ST
+  EWS
+  MINORITY
+}
+
+enum EducationLevel {
+  PRE_MATRIC
+  HIGHER_SECONDARY
+  DIPLOMA_ITI
+  UNDERGRADUATE
+  POSTGRADUATE
+  DOCTORATE
+  NON_FORMAL
+  NONE
+}
+
+enum SchemeLevel {
+  CENTRAL
+  STATE
+}
+
+enum BenefitType {
+  DIRECT_FINANCIAL_ASSISTANCE
+  SCHOLARSHIP_FELLOWSHIP
+  SUBSIDIZED_LOAN
+  INSURANCE_COVERAGE
+  EQUIPMENT_SUBSIDY
+  SKILL_TRAINING_STIPEND
+  PENSION
+}
+
+enum SchemeStatus {
+  DRAFT
+  PUBLISHED
+  EXPIRED
+  ARCHIVED
+}
+
+enum MatchStatus {
+  LIKELY_ELIGIBLE
+  POTENTIALLY_ELIGIBLE
+  NOT_ELIGIBLE
+}
+
+enum ApplicationStage {
+  BOOKMARKED
+  DOCUMENTS_PREPARED
+  APPLIED_ONLINE
+  SCRUTINY_VERIFICATION
+  APPROVED_SANCTIONED
+  DISBURSED
+  REJECTED
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  role         Role         @default(CITIZEN)
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  profile      UserProfile?
+  savedSchemes      SavedScheme[]
+  applications      UserApplication[]
+  assessments       EligibilityAssessment[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  checklistItems    DocumentChecklistItem[]
+  deadlineReminders DeadlineReminder[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model UserProfile {
+  id                     String          @id @default(uuid())
+  userId                 String          @unique
+  user                   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateOfBirth            DateTime?
+  age                    Int?
+  gender                 Gender          @default(ALL)
+  maritalStatus          String?
+  stateId                String?
+  state                  State?          @relation(fields: [stateId], references: [id])
+  districtId             String?
+  district               District?       @relation(fields: [districtId], references: [id])
+  residenceArea          String          @default("Rural") // Rural / Urban
+  consentGiven           Boolean         @default(true)
+  consentTimestamp       DateTime        @default(now())
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  educationDetails       EducationDetail?
+  economicDetails        EconomicDetail?
+  occupationDetails      OccupationDetail?
+
+  @@index([userId])
+  @@index([stateId])
+}
+
+model EducationDetail {
+  id                     String          @id @default(uuid())
+  profileId              String          @unique
+  profile                UserProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  educationLevel         EducationLevel
+  courseName             String?
+  institutionType        String?         // Government, Private Aided, Autonomous
+  institutionName        String?
+  boardOrUniversity      String?
+  previousExamPercentage Float?
+  yearOfStudy            String?
+  admissionYear          Int?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+}
+
+model EconomicDetail {
+  id                     String          @id @default(uuid())
+  profileId              String          @unique
+  profile                UserProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  category               SocialCategory  @default(GENERAL)
+  annualFamilyIncome     Float           // In INR
+  bplCardHolder          Boolean         @default(false)
+  rationCardCategory     String?         // AAY, Priority BPL, APL
+  isMinority             Boolean         @default(false)
+  isPersonWithDisability Boolean         @default(false)
+  disabilityPercentage   Float?
+  disabilityType         String?
+  hasBankAccount         Boolean         @default(true)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@index([category])
+  @@index([annualFamilyIncome])
+}
+
+model OccupationDetail {
+  id                     String          @id @default(uuid())
+  profileId              String          @unique
+  profile                UserProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  occupation             String          // Student, Farmer, Unemployed, etc.
+  employmentStatus       String?
+  isFarmer               Boolean         @default(false)
+  landholdingAcres       Float?          @default(0)
+  hasKisanCreditCard     Boolean         @default(false)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+}
+
+model State {
+  id           String        @id @default(uuid())
+  code         String        @unique // e.g. KA, MH, DL
+  name         String        @unique
+  districts    District[]
+  userProfiles UserProfile[]
+  schemes      SchemeStateCoverage[]
+}
+
+model District {
+  id           String        @id @default(uuid())
+  stateId      String
+  state        State         @relation(fields: [stateId], references: [id], onDelete: Cascade)
+  name         String
+  userProfiles UserProfile[]
+
+  @@unique([stateId, name])
+}
+
+model SchemeCategory {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  iconName    String?
+  schemes     Scheme[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Scheme {
+  id                    String                @id @default(uuid())
+  name                  String
+  shortName             String?
+  slug                  String                @unique
+  categoryId            String
+  category              SchemeCategory        @relation(fields: [categoryId], references: [id])
+  level                 SchemeLevel           @default(CENTRAL)
+  implementingMinistry  String
+  description           String                @db.Text
+  objective             String                @db.Text
+  benefits              String                @db.Text
+  benefitType           BenefitType
+  financialAssistance   String?
+  officialUrl           String
+  portalName            String
+  infoUrl               String?
+  sourceOfInformation   String
+  lastVerifiedDate      DateTime              @default(now())
+  verificationStatus    String                @default("verified")
+  applicationStartDate  DateTime
+  applicationClosingDate DateTime
+  status                SchemeStatus          @default(PUBLISHED)
+  viewsCount            Int                   @default(0)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  eligibilityRules      EligibilityRule?
+  stateCoverage         SchemeStateCoverage[]
+  documents             SchemeDocument[]
+  sources               SchemeSource[]
+  savedByUsers          SavedScheme[]
+  applications          UserApplication[]
+  assessmentResults     AssessmentResult[]
+  checklistItems        DocumentChecklistItem[]
+  deadlineReminders     DeadlineReminder[]
+
+  @@index([categoryId])
+  @@index([level])
+  @@index([status])
+}
+
+model SchemeStateCoverage {
+  id       String @id @default(uuid())
+  schemeId String
+  scheme   Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  stateId  String
+  state    State  @relation(fields: [stateId], references: [id], onDelete: Cascade)
+
+  @@unique([schemeId, stateId])
+}
+
+model EligibilityRule {
+  id                      String   @id @default(uuid())
+  schemeId                String   @unique
+  scheme                  Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  minAge                  Int?
+  maxAge                  Int?
+  genders                 String[] // JSON or array of allowed genders
+  allowedCategories       String[] // SC, ST, OBC, General, etc.
+  maxFamilyIncome         Float?
+  bplOnly                 Boolean  @default(false)
+  disabilityRequired      Boolean  @default(false)
+  minDisabilityPercentage Float?
+  educationLevels         String[]
+  minAcademicPercentage   Float?
+  occupations             String[]
+  landholdingMaxAcres     Float?
+  residenceArea           String?  // Rural, Urban, All
+  customConditionsJson    Json?    // Optional JSON for highly specific clauses
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+model EligibilityAssessment {
+  id                      String             @id @default(uuid())
+  userId                  String?
+  user                    User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guestIdentifier         String?
+  evaluatedAt             DateTime           @default(now())
+  likelyEligibleCount     Int
+  potentiallyEligibleCount Int
+  notEligibleCount        Int
+  profileSnapshot         Json
+  results                 AssessmentResult[]
+
+  @@index([userId])
+  @@index([evaluatedAt])
+}
+
+model AssessmentResult {
+  id               String                @id @default(uuid())
+  assessmentId     String
+  assessment       EligibilityAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  schemeId         String
+  scheme           Scheme                @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  matchStatus      MatchStatus
+  matchScore       Int                   // 0 to 100
+  positiveReasons  String[]
+  missingInfo      String[]
+  unmetCriteria    String[]
+  evaluationsJson  Json
+
+  @@index([assessmentId])
+  @@index([schemeId])
+  @@index([matchStatus])
+}
+
+model SavedScheme {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schemeId  String
+  scheme    Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  savedAt   DateTime @default(now())
+  notes     String?
+
+  @@unique([userId, schemeId])
+}
+
+model UserApplication {
+  id                String           @id @default(uuid())
+  userId            String
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schemeId          String
+  scheme            Scheme           @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  applicationNumber String?
+  stage             ApplicationStage @default(BOOKMARKED)
+  appliedDate       DateTime?
+  lastUpdatedDate   DateTime         @default(now())
+  remarks           String?
+  timelineJson      Json?            // Array of historical stage transitions
+
+  @@index([userId])
+  @@index([schemeId])
+}
+
+model Notification {
+  id              String   @id @default(uuid())
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  message         String
+  type            String   // deadline, new_scheme, status_update, system
+  relatedSchemeId String?
+  isRead          Boolean  @default(false)
+  urgent          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  @@index([userId])
+}
+
+model SchemeDocument {
+  id          String   @id @default(uuid())
+  schemeId    String
+  scheme      Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  documentName String
+  description String?
+  isRequired  Boolean  @default(true)
+}
+
+model SchemeSource {
+  id           String   @id @default(uuid())
+  schemeId     String
+  scheme       Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  sourceName   String
+  sourceUrl    String
+  verifiedDate DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  adminId    String?
+  admin      User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  adminEmail String
+  action     String   // e.g. SCHEME_CREATED, SCHEME_UPDATED
+  details    String   @db.Text
+  targetId   String?
+  timestamp  DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([adminEmail])
+}
+
+model DocumentChecklistItem {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schemeId     String
+  scheme       Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  documentName String
+  status       String   @default("missing") // "available" | "missing"
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, schemeId, documentName])
+  @@index([userId, schemeId])
+}
+
+model DeadlineReminder {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schemeId         String
+  scheme           Scheme   @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  remindDaysBefore Int      @default(7)
+  note             String?
+  createdAt        DateTime @default(now())
+
+  @@unique([userId, schemeId])
+  @@index([userId])
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Remix SchemeConnect India",
+  "description": "AI-Powered Scholarship and Government Scheme Eligibility Checker for Indian citizens, students, farmers, women, and welfare beneficiaries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
