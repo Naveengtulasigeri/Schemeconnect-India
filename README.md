@@ -2,7 +2,7 @@
 
 **SchemeConnect India** is a centralized digital discovery and rule-based eligibility evaluation platform that connects Indian students, farmers, women, artisans, persons with disabilities, and senior citizens with verified Central and State government welfare schemes, scholarships, subsidies, and credit benefits.
 
----
+----
 
 ## 🌟 Key Features
 
